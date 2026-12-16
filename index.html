@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop Admin</title>
+<style>
+:root{--bg:#f6f5f1;--panel:#fff;--ink:#1d2b2a;--mute:#6b7775;--line:#e3e1d8;--accent:#0f5c5c;--accent-ink:#fff;--warn:#b7791f;--bad:#b03a2e;--ok:#2e7d4f;--side:#16302f}
+@media(prefers-color-scheme:dark){:root{--bg:#121918;--panel:#1a2423;--ink:#e8eeec;--mute:#93a29f;--line:#2b3938;--accent:#4fb3a9;--accent-ink:#0b1514;--warn:#e0b050;--bad:#e5786c;--ok:#6fcf97;--side:#0d1413}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:var(--bg);color:var(--ink);display:flex;min-height:100vh}
+aside{width:220px;background:var(--side);color:#dfe9e7;padding:24px 16px;display:flex;flex-direction:column;gap:4px;flex-shrink:0}
+aside h1{font:700 20px Georgia,serif;margin:0 8px 20px;color:#fff}
+aside button{background:none;border:0;color:inherit;text-align:left;padding:10px 12px;border-radius:6px;font:inherit;cursor:pointer}
+aside button:hover{background:rgba(255,255,255,.08)}
+aside button.on{background:#fff;color:#16302f;font-weight:600}
+main{flex:1;padding:28px 32px;min-width:0}
+h2{font:700 26px Georgia,serif;margin:0 0 20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin-bottom:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px}
+.kpi b{display:block;font:700 28px Georgia,serif}
+.kpi span{color:var(--mute);font-size:13px}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mute);font-weight:600;font-size:13px}
+.tag{padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600;background:var(--line)}
+.tag.Pending{color:var(--warn)}.tag.Shipped{color:var(--accent)}.tag.Delivered{color:var(--ok)}.tag.Cancelled{color:var(--bad)}
+.low{color:var(--bad);font-weight:600}
+input,select,button.btn{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+button.btn{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);cursor:pointer;font-weight:600}
+button.link{background:none;border:0;color:var(--bad);cursor:pointer;font:inherit}
+form.add{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+form.add input{flex:1;min-width:120px}
+.bar{display:flex;gap:10px;margin-bottom:14px}.bar input{flex:1}
+.empty{color:var(--mute);padding:24px;text-align:center}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:700px){body{flex-direction:column}aside{width:100%;flex-direction:row;overflow-x:auto;padding:12px}aside h1{display:none}main{padding:20px 16px}}
+</style>
+</head>
+<body>
+<aside>
+  <h1>Shop Admin</h1>
+  <button data-v="overview" class="on">Overview</button>
+  <button data-v="orders">Orders</button>
+  <button data-v="products">Products</button>
+  <button data-v="customers">Customers</button>
+</aside>
+<main id="app"></main>
+
+<script>
+let db={products:[],orders:[]},key=sessionStorage.getItem("k")||"";
+async function api(path,opt={}){
+  if(!key){key=prompt("Admin password")||"";sessionStorage.setItem("k",key)}
+  const r=await fetch("/api/"+path,{...opt,headers:{"Content-Type":"application/json","x-admin-key":key}});
+  const d=await r.json().catch(()=>({}));
+  if(r.status===401){key="";sessionStorage.removeItem("k")}
+  if(!r.ok)throw new Error(d.error||"Request failed");
+  return d;
+}
+const $=s=>document.querySelector(s);
+const money=n=>"$"+Number(n).toFixed(2);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const STATUSES=["Pending","Shipped","Delivered","Cancelled"];
+let view="overview",query="";
+
+function overview(){
+  const live=db.orders.filter(o=>o.status!=="Cancelled");
+  const rev=live.reduce((a,o)=>a+o.total,0);
+  const pending=db.orders.filter(o=>o.status==="Pending").length;
+  const low=db.products.filter(p=>p.stock<=5).length;
+  const byDay={};live.forEach(o=>byDay[o.date]=(byDay[o.date]||0)+o.total);
+  const days=Object.keys(byDay).sort(),max=Math.max(1,...Object.values(byDay));
+  const bars=days.map((d,i)=>{const h=byDay[d]/max*110;return `<g><rect x="${i*60+10}" y="${130-h}" width="40" height="${h}" fill="var(--accent)" rx="3"/><text x="${i*60+30}" y="${124-h}" text-anchor="middle" font-size="11" fill="var(--ink)">${money(byDay[d])}</text><text x="${i*60+30}" y="148" text-anchor="middle" font-size="11" fill="var(--mute)">${d.slice(5)}</text></g>`}).join("");
+  return `<h2>Overview</h2>
+  <div class="grid">
+    <div class="card kpi"><b>${money(rev)}</b><span>Revenue (excl. cancelled)</span></div>
+    <div class="card kpi"><b>${db.orders.length}</b><span>Total orders</span></div>
+    <div class="card kpi"><b>${pending}</b><span>Orders waiting to ship</span></div>
+    <div class="card kpi"><b class="${low?"low":""}">${low}</b><span>Products low on stock</span></div>
+  </div>
+  <div class="card"><b>Revenue by day</b><div class="wrap">${days.length?`<svg viewBox="0 0 ${days.length*60+20} 155" width="${Math.max(320,days.length*60+20)}" role="img" aria-label="Revenue by day">${bars}</svg>`:'<div class="empty">No orders yet.</div>'}</div></div>`;
+}
+
+function orders(){
+  const q=query.toLowerCase();
+  const rows=db.orders.filter(o=>!q||(o.customer+o.item+o.id+o.status).toLowerCase().includes(q)).sort((a,b)=>b.id-a.id)
+  .map(o=>`<tr><td>#${o.id}</td><td>${esc(o.date)}</td><td>${esc(o.customer)}</td><td>${esc(o.item)} × ${o.qty}</td><td>${money(o.total)}</td>
+  <td><select data-order="${o.id}" aria-label="Status for order ${o.id}">${STATUSES.map(s=>`<option ${s===o.status?"selected":""}>${s}</option>`).join("")}</select></td></tr>`).join("");
+  return `<h2>Orders</h2><div class="bar"><input id="q" placeholder="Search by customer, item or status" value="${esc(query)}"></div>
+  <div class="card wrap"><table><thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th></tr></thead><tbody>${rows||""}</tbody></table>${rows?"":'<div class="empty">No orders match your search.</div>'}</div>`;
+}
+
+function products(){
+  const rows=db.products.map(p=>`<tr><td>${esc(p.name)}</td><td>${money(p.price)}</td>
+  <td><input type="number" min="0" value="${p.stock}" data-stock="${p.id}" style="width:80px" aria-label="Stock for ${esc(p.name)}"> ${p.stock<=5?'<span class="low">Low</span>':""}</td>
+  <td><button class="link" data-del="${p.id}">Delete</button></td></tr>`).join("");
+  return `<h2>Products</h2>
+  <form class="add" id="addp"><input name="name" placeholder="Product name" required><input name="price" type="number" step="0.01" min="0" placeholder="Price" required><input name="stock" type="number" min="0" placeholder="Stock" required><button class="btn">Add product</button></form>
+  <div class="card wrap"><table><thead><tr><th>Product</th><th>Price</th><th>Stock</th><th></th></tr></thead><tbody>${rows}</tbody></table>${rows?"":'<div class="empty">No products yet. Add your first one above.</div>'}</div>`;
+}
+
+function customers(){
+  const m={};
+  db.orders.forEach(o=>{const c=m[o.customer]||(m[o.customer]={name:o.customer,n:0,spent:0});c.n++;if(o.status!=="Cancelled")c.spent+=o.total});
+  const rows=Object.values(m).sort((a,b)=>b.spent-a.spent).map(c=>`<tr><td>${esc(c.name)}</td><td>${c.n}</td><td>${money(c.spent)}</td></tr>`).join("");
+  return `<h2>Customers</h2><div class="card wrap"><table><thead><tr><th>Name</th><th>Orders</th><th>Total spent</th></tr></thead><tbody>${rows}</tbody></table>${rows?"":'<div class="empty">Customers appear here after their first order.</div>'}</div>`;
+}
+
+function render(){
+  $("#app").innerHTML={overview,orders,products,customers}[view]();
+  document.querySelectorAll("aside button").forEach(b=>b.classList.toggle("on",b.dataset.v===view));
+  const q=$("#q");if(q)q.addEventListener("input",e=>{query=e.target.value;const pos=e.target.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(pos,pos)});
+}
+
+const run=p=>p.then(load).catch(e=>alert(e.message));
+async function load(){
+  try{[db.products,db.orders]=await Promise.all([api("products"),api("orders")]);render()}
+  catch(e){$("#app").innerHTML='<div class="card empty">'+esc(e.message)+'. Reload the page to try again.</div>'}
+}
+document.querySelector("aside").addEventListener("click",e=>{const v=e.target.dataset.v;if(v){view=v;render()}});
+$("#app").addEventListener("change",e=>{
+  const t=e.target;
+  if(t.dataset.order)run(api("orders",{method:"PATCH",body:JSON.stringify({id:+t.dataset.order,status:t.value})}));
+  if(t.dataset.stock)run(api("products",{method:"PATCH",body:JSON.stringify({id:+t.dataset.stock,stock:Math.max(0,+t.value||0)})}));
+});
+$("#app").addEventListener("click",e=>{
+  const id=e.target.dataset.del;
+  if(id&&confirm("Delete this product?"))run(api("products?id="+id,{method:"DELETE"}));
+});
+$("#app").addEventListener("submit",e=>{
+  e.preventDefault();const f=new FormData(e.target);
+  run(api("products",{method:"POST",body:JSON.stringify({name:f.get("name").trim(),price:+f.get("price"),stock:+f.get("stock")})}));
+});
+$("#app").textContent="Loading…";
+load();
+</script>
+</body>
+</html>
